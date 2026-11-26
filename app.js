@@ -27,6 +27,8 @@ const controlsToggle = document.getElementById("controlsToggle");
 const cameraToggle = document.getElementById("cameraToggle");
 const fullscreenToggle = document.getElementById("fullscreenToggle");
 const contrastThresholdSlider = document.getElementById("contrastThresholdSlider");
+const previewLevelsSlider = document.getElementById("previewLevelsSlider");
+const previewLevelsValue = document.getElementById("previewLevelsValue");
 const trailDelaySlider = document.getElementById("trailDelaySlider");
 const trailAmountSlider = document.getElementById("trailAmountSlider");
 const audioThresholdSlider = document.getElementById("audioThresholdSlider");
@@ -79,6 +81,7 @@ const state = {
   lastFrameAt: 0,
   nextFrameAt: 0,
   contrastThresholdAmount: Number(contrastThresholdSlider.value),
+  previewLevelIndex: Number(previewLevelsSlider.value),
   trailDelayAmount: Number(trailDelaySlider.value),
   trailAmount: Number(trailAmountSlider.value),
   preferredFacingMode: "environment",
@@ -230,6 +233,18 @@ const VERTEX_SHADER_SOURCE = `
   }
 `;
 
+const PREVIEW_LEVELS = [4, 8, 16, 32, 64, 128, 256];
+const PREVIEW_QUANTIZATION_SHADER_SOURCE = `
+  uniform float u_quantizationSteps;
+
+  vec3 quantizePreview(vec3 color) {
+    if (u_quantizationSteps < 1.0) {
+      return color;
+    }
+    return floor(color * u_quantizationSteps + 0.5) / u_quantizationSteps;
+  }
+`;
+
 const ACCUMULATE_FRAGMENT_SHADER_SOURCE = `
   precision mediump float;
 
@@ -244,6 +259,8 @@ const ACCUMULATE_FRAGMENT_SHADER_SOURCE = `
   uniform float u_lift;
   uniform float u_trailEnabled;
   uniform float u_trailAmount;
+
+  ${PREVIEW_QUANTIZATION_SHADER_SOURCE}
 
   varying vec2 v_texCoord;
 
@@ -279,7 +296,7 @@ const ACCUMULATE_FRAGMENT_SHADER_SOURCE = `
       return;
     }
 
-    gl_FragColor = vec4(color, 1.0);
+    gl_FragColor = vec4(quantizePreview(color), 1.0);
   }
 `;
 
@@ -288,10 +305,13 @@ const DISPLAY_FRAGMENT_SHADER_SOURCE = `
 
   uniform sampler2D u_displayTexture;
 
+  ${PREVIEW_QUANTIZATION_SHADER_SOURCE}
+
   varying vec2 v_texCoord;
 
   void main() {
-    gl_FragColor = texture2D(u_displayTexture, v_texCoord);
+    vec4 color = texture2D(u_displayTexture, v_texCoord);
+    gl_FragColor = vec4(quantizePreview(color.rgb), color.a);
   }
 `;
 
@@ -1128,6 +1148,8 @@ function createGlResources() {
   const trailEnabledLocation = gl.getUniformLocation(accumulateProgram, "u_trailEnabled");
   const trailAmountLocation = gl.getUniformLocation(accumulateProgram, "u_trailAmount");
   const displayTextureLocation = gl.getUniformLocation(displayProgram, "u_displayTexture");
+  const accumulateStepsLocation = gl.getUniformLocation(accumulateProgram, "u_quantizationSteps");
+  const displayStepsLocation = gl.getUniformLocation(displayProgram, "u_quantizationSteps");
 
   const quadBuffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
@@ -1203,6 +1225,8 @@ function createGlResources() {
     trailEnabledLocation,
     trailAmountLocation,
     displayTextureLocation,
+    accumulateStepsLocation,
+    displayStepsLocation,
   };
 }
 
@@ -1210,6 +1234,7 @@ const glResources = createGlResources();
 const filtersAvailable = Boolean(gl && glResources);
 
 function updateFilterAvailability() {
+  previewLevelsSlider.disabled = !filtersAvailable;
   contrastThresholdSlider.disabled = !filtersAvailable;
   trailDelaySlider.disabled = !filtersAvailable;
   trailAmountSlider.disabled = !filtersAvailable;
@@ -1226,6 +1251,9 @@ function formatStrength(value) {
 }
 
 function updateTrailControls() {
+  const previewLevels = PREVIEW_LEVELS[state.previewLevelIndex];
+  previewLevelsValue.textContent = String(previewLevels);
+  previewLevelsSlider.setAttribute("aria-valuetext", previewLevels === 256 ? "256 (OFF)" : String(previewLevels));
   contrastThresholdSlider.value = String(state.contrastThresholdAmount);
   trailDelaySlider.value = String(state.trailDelayAmount);
   trailAmountSlider.value = String(state.trailAmount);
@@ -1581,6 +1609,7 @@ function captureDelayFrame(now, uvTransform) {
   gl.uniform2f(glResources.uvScaleLocation, uvTransform.scaleX, uvTransform.scaleY);
   gl.uniform2f(glResources.uvOffsetLocation, uvTransform.offsetX, uvTransform.offsetY);
   gl.uniform1f(glResources.contrastEnabledLocation, 0);
+  gl.uniform1f(glResources.accumulateStepsLocation, 0);
   gl.uniform1f(glResources.trailEnabledLocation, 0);
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 
@@ -1688,6 +1717,8 @@ function renderFilteredFrame(now = performance.now()) {
 
   const contrastEnabled = state.contrastThresholdAmount > 0;
   const trailEnabled = state.trailAmount > 0;
+  const previewLevels = PREVIEW_LEVELS[state.previewLevelIndex];
+  const quantizationSteps = previewLevels === 256 ? 0 : previewLevels - 1;
   const contrastStrength = getContrastStrength(state.contrastThresholdAmount);
   const contrastThreshold = getContrastThreshold(state.contrastThresholdAmount);
   const frameDeltaMs = state.lastFrameAt > 0
@@ -1740,6 +1771,7 @@ function renderFilteredFrame(now = performance.now()) {
   gl.uniform1f(glResources.contrastStrengthLocation, contrastStrength);
   gl.uniform1f(glResources.trailEnabledLocation, trailEnabled ? 1 : 0);
   gl.uniform1f(glResources.trailAmountLocation, trailAmount);
+  gl.uniform1f(glResources.accumulateStepsLocation, trailEnabled ? 0 : quantizationSteps);
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 
   if (trailEnabled) {
@@ -1750,6 +1782,7 @@ function renderFilteredFrame(now = performance.now()) {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, outputTexture);
     gl.uniform1i(glResources.displayTextureLocation, 0);
+    gl.uniform1f(glResources.displayStepsLocation, quantizationSteps);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     glResources.trailReadIndex = writeIndex;
@@ -1775,6 +1808,12 @@ function refreshFilterRendering() {
 
 function onContrastThresholdSliderInput(event) {
   state.contrastThresholdAmount = Number(event.currentTarget.value);
+  updateTrailControls();
+  refreshFilterRendering();
+}
+
+function onPreviewLevelsSliderInput(event) {
+  state.previewLevelIndex = Number(event.currentTarget.value);
   updateTrailControls();
   refreshFilterRendering();
 }
@@ -2146,6 +2185,7 @@ controlsToggle.addEventListener("click", toggleControlsVisibility);
 cameraToggle.addEventListener("click", toggleCamera);
 fullscreenToggle.addEventListener("click", toggleFullscreen);
 contrastThresholdSlider.addEventListener("input", onContrastThresholdSliderInput);
+previewLevelsSlider.addEventListener("input", onPreviewLevelsSliderInput);
 trailDelaySlider.addEventListener("input", onTrailDelaySliderInput);
 trailAmountSlider.addEventListener("input", onTrailAmountSliderInput);
 audioThresholdSlider.addEventListener("input", onAudioThresholdSliderInput);

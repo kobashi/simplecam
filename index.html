@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
     />
     <title>Camera Frame Preview</title>
-    <link rel="stylesheet" href="./styles.css?v=zoom-hud-2" />
+    <link rel="stylesheet" href="./styles.css?v=preview-levels-1" />
   </head>
   <body>
     <main class="app">
@@ -82,6 +82,20 @@
               value="0"
             />
             <span id="trailAmountValue" class="trail-slider-value">0</span>
+          </label>
+          <label class="trail-slider">
+            <span class="trail-slider-label">LEVELS</span>
+            <input
+              id="previewLevelsSlider"
+              class="trail-slider-input"
+              type="range"
+              min="0"
+              max="6"
+              step="1"
+              value="6"
+              aria-valuetext="256 (OFF)"
+            />
+            <span id="previewLevelsValue" class="trail-slider-value">256</span>
           </label>
         </div>
         <section class="audio-controls" aria-label="Audio controls">
@@ -226,7 +240,7 @@
         <div class="top-controls">
           <a
             class="manual-link"
-            href="./manual.html?v=1.6.0"
+            href="./manual.html?v=preview-levels-1"
             target="_blank"
             rel="noopener"
             aria-label="Open UI manual in a new tab"
@@ -274,6 +288,6 @@
       </section>
     </main>
 
-    <script type="module" src="./app.js?v=zoom-hud-2"></script>
+    <script type="module" src="./app.js?v=preview-levels-1"></script>
   </body>
 </html>
