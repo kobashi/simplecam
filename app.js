@@ -9,8 +9,9 @@ import {
 import {
   calculateAnchoredPan,
   calculatePinchZoom,
+  calculateWheelZoom,
   formatZoom,
-} from "./zoom-math.mjs?v=zoom-hud-2";
+} from "./zoom-math.mjs?v=wheel-zoom-1";
 
 const audioAutomation = new AudioAutomation();
 const video = document.getElementById("camera");
@@ -1989,8 +1990,7 @@ function handlePinchMove(points) {
   if (!gesture.startDistance || !gesture.startMidpoint) return;
 
   const distance = getPointDistance(points);
-  const midpoint = getMidpoint(points);
-  state.zoom = calculatePinchZoom({
+  const zoom = calculatePinchZoom({
     startZoom: gesture.startZoom,
     startDistance: gesture.startDistance,
     distance,
@@ -1998,31 +1998,57 @@ function handlePinchMove(points) {
     maxZoom: state.maxZoom,
     exponent: PINCH_ZOOM_EXPONENT,
   });
+  applyAnchoredZoom(zoom, gesture, getMidpoint(points));
+}
 
-  const width = previewShell.clientWidth || window.innerWidth;
-  const height = previewShell.clientHeight || window.innerHeight;
+function applyAnchoredZoom(zoom, { startZoom, startPanX, startPanY, startMidpoint }, midpoint) {
+  const { left, top, width, height } = gestureSurface.getBoundingClientRect();
+  state.zoom = zoom;
   const bounds = getPanBounds();
   const nextPanX = calculateAnchoredPan({
-    startPan: gesture.startPanX,
-    startZoom: gesture.startZoom,
-    zoom: state.zoom,
-    startMidpoint: gesture.startMidpoint.x,
+    startPan: startPanX,
+    startZoom,
+    zoom,
+    startMidpoint: startMidpoint.x,
     midpoint: midpoint.x,
-    viewportCenter: width / 2,
+    viewportCenter: left + width / 2,
   });
   const nextPanY = calculateAnchoredPan({
-    startPan: gesture.startPanY,
-    startZoom: gesture.startZoom,
-    zoom: state.zoom,
-    startMidpoint: gesture.startMidpoint.y,
+    startPan: startPanY,
+    startZoom,
+    zoom,
+    startMidpoint: startMidpoint.y,
     midpoint: midpoint.y,
-    viewportCenter: height / 2,
+    viewportCenter: top + height / 2,
   });
   state.panX = clamp(nextPanX, bounds.minX, bounds.maxX);
   state.panY = clamp(nextPanY, bounds.minY, bounds.maxY);
   showZoomIndicator();
   applyPreviewTransform();
   syncNativeZoom();
+}
+
+function onPreviewWheel(event) {
+  const { deltaMode, deltaY } = event;
+  if (event.ctrlKey || !deltaY) return;
+
+  event.preventDefault();
+  const midpoint = { x: event.clientX, y: event.clientY };
+  const zoom = calculateWheelZoom({
+    zoom: state.zoom,
+    deltaMode,
+    deltaY,
+    viewportHeight: gestureSurface.clientHeight,
+    minZoom: state.minZoom,
+    maxZoom: state.maxZoom,
+  });
+  applyAnchoredZoom(zoom, {
+    startZoom: state.zoom,
+    startPanX: state.panX,
+    startPanY: state.panY,
+    startMidpoint: midpoint,
+  }, midpoint);
+  scheduleZoomIndicatorHide();
 }
 
 function handleSwipeMove(point) {
@@ -2150,6 +2176,8 @@ function onTouchEnd(event) {
 }
 
 const prefersTouchInput = navigator.maxTouchPoints > 0;
+
+gestureSurface.addEventListener("wheel", onPreviewWheel, { passive: false });
 
 if (prefersTouchInput) {
   gestureSurface.addEventListener("touchstart", onTouchStart, { passive: true });

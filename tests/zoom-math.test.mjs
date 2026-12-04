@@ -1,7 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { calculateAnchoredPan, calculatePinchZoom, formatZoom } from "../zoom-math.mjs";
+import { calculateAnchoredPan, calculatePinchZoom, calculateWheelZoom, formatZoom } from "../zoom-math.mjs";
+
+test("wheel zoom normalizes pixel, line and page input", () => {
+  const options = { zoom: 4, viewportHeight: 320, minZoom: 1, maxZoom: 512 };
+  assert.equal(calculateWheelZoom({ ...options, deltaMode: 0, deltaY: -320 }), 8);
+  assert.equal(calculateWheelZoom({ ...options, deltaMode: 1, deltaY: -20 }), 8);
+  assert.equal(calculateWheelZoom({ ...options, deltaMode: 2, deltaY: 1 }), 2);
+});
+
+test("wheel zoom stays within the shared zoom limits", () => {
+  const options = { deltaMode: 0, minZoom: 1, maxZoom: 512 };
+  assert.equal(calculateWheelZoom({ ...options, zoom: 1, deltaY: 320 }), 1);
+  assert.equal(calculateWheelZoom({ ...options, zoom: 512, deltaY: -320 }), 512);
+});
 
 test("pinch zoom uses a smooth exponential curve up to 512x", () => {
   assert.equal(calculatePinchZoom({

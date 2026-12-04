@@ -14,6 +14,12 @@ export function calculatePinchZoom({
   return Math.min(maxZoom, Math.max(minZoom, startZoom * (ratio ** exponent)));
 }
 
+export function calculateWheelZoom({ zoom, deltaY, deltaMode, viewportHeight, minZoom, maxZoom }) {
+  const pixelsPerUnit = [1, 16, viewportHeight][deltaMode] ?? 1;
+  const factor = 2 ** (-(deltaY * pixelsPerUnit) / 320);
+  return Math.min(maxZoom, Math.max(minZoom, zoom * factor));
+}
+
 export function calculateAnchoredPan({
   startPan,
   startZoom,
